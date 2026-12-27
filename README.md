@@ -92,6 +92,8 @@ Confirmation reserves one available room in a MongoDB transaction. Pending reque
 
 For the Razorpay test-mode gateway, configure the webhook to send `payment.captured` and `payment.failed` events to `/api/v1/webhooks/razorpay` over a reachable HTTPS URL. Use the same webhook signing secret in the server's environment. Payment verification checks the provider's captured status, currency, order ID and amount.
 
+Generate a separate random webhook signing secret (for example, 32 random bytes encoded as hexadecimal) and save it as `RAZORPAY_WEBHOOK_SECRET` in the ignored server `.env`. In Razorpay Test Mode, open Account & Settings → Webhooks and create the HTTPS endpoint with that same secret, selecting the two payment events above. For temporary local testing, expose only the webhook route through an HTTPS tunnel and disable the temporary Razorpay subscription when finished. Keep the signing secret and API key secret outside Git. When deploying, register the stable HTTPS backend URL and set the signing secret in the deployment's secret configuration.
+
 StayNest also reconciles the gateway's payment attempts after checkout failure or dismissal and before reusing an existing order. This records failed attempts, recovers a captured payment when the browser callback or webhook was missed, and avoids another checkout while a payment is authorized and awaiting capture. Configure webhooks for automatic updates when students leave the application.
 
 ## Tests
