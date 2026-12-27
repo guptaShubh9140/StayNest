@@ -1,5 +1,6 @@
 const express = require("express");
 const cors = require("cors");
+const path = require("node:path");
 
 const authRoutes = require("./routes/auth.routes");
 const userRoutes = require("./routes/user.routes");
@@ -44,6 +45,16 @@ app.use("/api/v1/admin", adminRoutes);
 app.use("/api/v1/bookings", bookingRoutes);
 
 app.use("/api/v1/payments", paymentRoutes);
+
+// The production container serves the compiled React client on the same origin.
+// Keep unmatched API requests in the JSON 404 handler below.
+if (process.env.NODE_ENV === "production") {
+  const clientDist = path.resolve(__dirname, "../../client/dist");
+  app.use(express.static(clientDist));
+  app.get(/^\/(?!api(?:\/|$)).*/i, (req, res) => {
+    res.sendFile(path.join(clientDist, "index.html"));
+  });
+}
 
 app.use((req, res) => {
   res.status(404).json({ success: false, message: "Endpoint not found" });
