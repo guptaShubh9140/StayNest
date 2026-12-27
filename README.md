@@ -80,3 +80,20 @@ Test Payment
 Payment Verification
        ↓
 Payment Status Updated
+```
+
+Confirmation reserves one available room in a MongoDB transaction. Pending requests do not occupy a room. Cancelling an unpaid booking before a payment order is created or completing a paid stay releases the reservation exactly once. After a payment order has been created, cancellation requires manual support and any applicable refund.
+
+## Running locally
+
+1. Copy `server/.env.example` to `server/.env` and set your MongoDB connection string, JWT secret, Razorpay test credentials and webhook signing secret. MongoDB must be a replica set (MongoDB Atlas is supported) for booking inventory transactions.
+2. In `server`, run `npm ci` followed by `npm run dev`.
+3. In `client`, copy `.env.example` to `.env`, set `VITE_API_URL` to your API, then run `npm ci` and `npm run dev`.
+
+For the Razorpay test-mode gateway, configure the webhook to send `payment.captured` and `payment.failed` events to `/api/v1/webhooks/razorpay` over a reachable HTTPS URL. Use the same webhook signing secret in the server's environment. Payment verification checks the provider's captured status, currency, order ID and amount.
+
+## Tests
+
+Run `npm test` from `server` for the regression suite. To include the full booking/payment API integration tests, set `MONGO_TEST_URI` to a dedicated MongoDB replica-set URI before running the command. The integration test uses a uniquely named temporary database and a simulated Razorpay SDK, so it never creates external payment orders or uses real payment credentials.
+
+Run `npm run build` from `client` to verify the production frontend build. GitHub Actions runs the integration tests with a temporary MongoDB replica set and builds the React client for pull requests and pushes to `main`.

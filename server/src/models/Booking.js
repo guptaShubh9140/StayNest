@@ -69,6 +69,12 @@ const bookingSchema = new mongoose.Schema(
       trim: true,
     },
 
+    // Only bookings confirmed by the inventory-aware workflow own a room.
+    inventoryReserved: { type: Boolean, default: false },
+
+    // Older records have no key, so the unique index can be introduced safely.
+    activeRequestKey: { type: String, unique: true, sparse: true, select: false },
+
     paymentStatus: {
       type: String,
       enum: ["pending", "paid", "failed", "refunded"],
@@ -81,6 +87,9 @@ const bookingSchema = new mongoose.Schema(
       default: "",
       index: true,
     },
+
+    paymentOrderLockUntil: { type: Date, select: false },
+    paymentOrderLockId: { type: String, select: false },
 
     razorpayPaymentId: {
       type: String,

@@ -153,6 +153,7 @@ const EditProperty = () => {
 
           rooms:
             property.rooms?.map((room) => ({
+              _id: room._id,
               roomType: room.roomType,
               totalRooms: room.totalRooms,
               availableRooms: room.availableRooms,
@@ -407,6 +408,7 @@ const EditProperty = () => {
           .filter(Boolean),
 
         rooms: formData.rooms.map((room) => ({
+          ...(room._id && { _id: room._id }),
           roomType: room.roomType,
 
           totalRooms: Number(room.totalRooms),

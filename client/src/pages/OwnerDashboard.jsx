@@ -877,7 +877,7 @@ const OwnerDashboard = () => {
 
                         {/* Confirmed */}
 
-                        {status === "confirmed" && (
+                        {status === "confirmed" && (paymentStatus === "paid" || monthlyRent + securityDeposit === 0) && (
                           <button
                             type="button"
                             onClick={() =>

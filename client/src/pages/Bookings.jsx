@@ -1142,12 +1142,15 @@ const Bookings = () => {
                 const canPay =
                   normalizedBookingStatus ===
                     "confirmed" &&
-                  normalizedPaymentStatus === "pending";
+                  ["pending", "failed"].includes(normalizedPaymentStatus) &&
+                  initialAmount > 0;
 
                 const canCancel = [
                   "pending",
                   "confirmed",
-                ].includes(normalizedBookingStatus);
+                ].includes(normalizedBookingStatus) &&
+                  normalizedPaymentStatus !== "paid" &&
+                  !booking.razorpayOrderId;
 
                 const propertyLocation =
                   getPropertyLocation(booking);
@@ -1327,6 +1330,7 @@ const Bookings = () => {
                                   token={localStorage.getItem(
                                     "token",
                                   )}
+                                  amount={initialAmount}
                                 />
                               </div>
                             )}

@@ -1,5 +1,52 @@
+const mongoose = require("mongoose");
 const Property = require("../models/Property");
+const Booking = require("../models/Booking");
 const { escapeRegex, validateSearch } = require("../utils/propertySearch");
+
+function validateRoomCapacity(rooms) {
+  return Array.isArray(rooms) && rooms.length > 0 && rooms.every((room) =>
+    room && Number.isInteger(Number(room.totalRooms)) && Number(room.totalRooms) >= 1 &&
+    room.availableRooms !== undefined && Number.isInteger(Number(room.availableRooms)) &&
+    Number(room.availableRooms) >= 0 && Number(room.availableRooms) <= Number(room.totalRooms)
+  );
+}
+
+class RoomUpdateConflict extends Error {}
+
+async function updateRooms(propertyId, updateData) {
+  return mongoose.connection.transaction(async (session) => {
+    const property = await Property.findById(propertyId).session(session);
+    if (!property) throw new RoomUpdateConflict("Property no longer exists");
+    const claimedIds = new Set();
+    const explicitIds = new Set(updateData.rooms.filter((room) => room._id).map((room) => String(room._id)));
+    const rooms = updateData.rooms.map((room) => {
+      let existing;
+      if (room._id) {
+        existing = property.rooms.id(room._id);
+        if (!existing) throw new RoomUpdateConflict("A room has been changed. Refresh the property and try again.");
+      } else {
+        const matches = property.rooms.filter((candidate) => candidate.roomType === room.roomType && !claimedIds.has(String(candidate._id)) && !explicitIds.has(String(candidate._id)));
+        if (matches.length === 1) existing = matches[0];
+      }
+      if (!existing) return room;
+      const id = String(existing._id);
+      if (claimedIds.has(id)) throw new RoomUpdateConflict("A room cannot be updated twice");
+      claimedIds.add(id);
+      return { ...room, _id: existing._id };
+    });
+    const active = await Booking.find({ property: propertyId, status: { $in: ["pending", "confirmed"] } }).session(session);
+    for (const current of property.rooms) {
+      const bookings = active.filter((booking) => String(booking.room) === String(current._id));
+      const replacement = rooms.find((room) => String(room._id) === String(current._id));
+      if (bookings.length && !replacement) throw new RoomUpdateConflict("A room with active bookings cannot be removed");
+      const reserved = bookings.filter((booking) => booking.inventoryReserved).length;
+      if (replacement && Number(replacement.availableRooms) + reserved > Number(replacement.totalRooms)) {
+        throw new RoomUpdateConflict("Room availability cannot include rooms with confirmed bookings");
+      }
+    }
+    return Property.findByIdAndUpdate(propertyId, { ...updateData, rooms }, { new: true, runValidators: true, session });
+  });
+}
 
 // ==========================================
 // CREATE PROPERTY
@@ -48,10 +95,10 @@ const createProperty = async (req, res) => {
     }
 
     // Validate rooms
-    if (!Array.isArray(rooms) || rooms.length === 0) {
+    if (!validateRoomCapacity(rooms)) {
       return res.status(400).json({
         success: false,
-        message: "At least one room type is required",
+        message: "Each room type requires valid total and available room counts",
       });
     }
 
@@ -405,10 +452,12 @@ const updateProperty = async (req, res) => {
 
     // If owner edits property, keep ownership
     // and approval fields protected.
-    const updatedProperty = await Property.findByIdAndUpdate(id, updateData, {
-      new: true,
-      runValidators: true,
-    });
+    if (updateData.rooms !== undefined && !validateRoomCapacity(updateData.rooms)) {
+      return res.status(400).json({ success: false, message: "Each room type requires valid total and available room counts" });
+    }
+    const updatedProperty = updateData.rooms !== undefined
+      ? await updateRooms(id, updateData)
+      : await Property.findByIdAndUpdate(id, updateData, { new: true, runValidators: true });
 
     return res.status(200).json({
       success: true,
@@ -416,6 +465,7 @@ const updateProperty = async (req, res) => {
       property: updatedProperty,
     });
   } catch (error) {
+    if (error instanceof RoomUpdateConflict) return res.status(409).json({ success: false, message: error.message });
     console.error("Update property error:", error);
 
     return res.status(500).json({
@@ -455,6 +505,8 @@ const deleteProperty = async (req, res) => {
       });
     }
 
+    const active = await Booking.exists({ property: id, status: { $in: ["pending", "confirmed"] } });
+    if (active) return res.status(409).json({ success: false, message: "A property with active bookings cannot be deleted" });
     await Property.findByIdAndDelete(id);
 
     return res.status(200).json({

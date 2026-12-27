@@ -388,6 +388,7 @@ const ManageRooms = () => {
         id,
         {
           rooms: rooms.map((room) => ({
+            ...(room._id && { _id: room._id }),
             roomType: room.roomType,
             totalRooms: Number(
               room.totalRooms

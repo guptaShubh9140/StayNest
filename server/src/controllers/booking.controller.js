@@ -11,7 +11,7 @@ const createBooking = async (req, res) => {
       startDate,
       endDate,
       stayDuration = "open-ended",
-    } = req.body;
+    } = req.body || {};
 
     // 1. Make sure user is authenticated
     if (!req.user) {
@@ -72,7 +72,7 @@ const createBooking = async (req, res) => {
     }
 
     // 6. Validate start date
-    const bookingStart = new Date(startDate);
+    const bookingStart = typeof startDate === "string" ? new Date(startDate) : new Date(NaN);
 
     if (Number.isNaN(bookingStart.getTime())) {
       return res.status(400).json({
@@ -80,6 +80,14 @@ const createBooking = async (req, res) => {
         message: "Invalid startDate",
       });
     }
+
+    // Date-only input must round-trip without rolling over invalid days.
+    if (/^\d{4}-\d{2}-\d{2}$/.test(startDate) && bookingStart.toISOString().slice(0, 10) !== startDate) {
+      return res.status(400).json({ success: false, message: "Invalid startDate" });
+    }
+    const today = new Date();
+    today.setUTCHours(0, 0, 0, 0);
+    if (bookingStart < today) return res.status(400).json({ success: false, message: "Start date cannot be in the past" });
 
     // 7. Calculate end date
     let bookingEnd = null;
@@ -99,20 +107,20 @@ const createBooking = async (req, res) => {
 
       bookingEnd = new Date(bookingStart);
 
-      const originalDay = bookingEnd.getDate();
+      const originalDay = bookingEnd.getUTCDate();
 
-      bookingEnd.setMonth(bookingEnd.getMonth() + months);
+      bookingEnd.setUTCMonth(bookingEnd.getUTCMonth() + months);
 
       // Handle dates such as Jan 31 + 1 month
-      if (bookingEnd.getDate() !== originalDay) {
-        bookingEnd.setDate(0);
+      if (bookingEnd.getUTCDate() !== originalDay) {
+        bookingEnd.setUTCDate(0);
       }
     }
 
     // 8. If frontend explicitly sends endDate,
     // validate it for open-ended/future compatibility.
     if (endDate && stayDuration === "open-ended") {
-      const providedEndDate = new Date(endDate);
+      const providedEndDate = typeof endDate === "string" ? new Date(endDate) : new Date(NaN);
 
       if (Number.isNaN(providedEndDate.getTime())) {
         return res.status(400).json({
@@ -134,6 +142,7 @@ const createBooking = async (req, res) => {
     // 9. Find approved and active property
     const property = await Property.findOne({
       _id: propertyId,
+      approvalStatus: "approved",
       isApproved: true,
       isActive: true,
     });
@@ -196,15 +205,17 @@ const createBooking = async (req, res) => {
 
       status: "pending",
       paymentStatus: "pending",
+      activeRequestKey: [studentId, property._id, room._id].join(":"),
     });
 
     // 14. Return successful response
     return res.status(201).json({
       success: true,
       message: "Booking created successfully",
-      booking,
+      booking: { ...booking.toObject(), activeRequestKey: undefined },
     });
   } catch (error) {
+    if (error.code === 11000) return res.status(409).json({ success: false, message: "You already have an active booking for this room" });
     console.error("Create booking error:", error);
 
     return res.status(500).json({
@@ -217,12 +228,10 @@ const createBooking = async (req, res) => {
 
 const getOwnerBookings = async (req, res) => {
   try {
-    console.log("OWNER USER:", req.user);
 
     // Get owner ID from authenticated user
     const ownerId = req.user._id || req.user.id || req.user.userId;
 
-    console.log("OWNER ID:", ownerId);
 
     if (!ownerId) {
       return res.status(401).json({
@@ -236,7 +245,6 @@ const getOwnerBookings = async (req, res) => {
       owner: ownerId,
     }).select("_id name");
 
-    console.log("OWNER PROPERTIES:", properties);
 
     if (!properties.length) {
       return res.status(200).json({
@@ -311,266 +319,107 @@ const getAdminBookings = async (req, res) => {
   }
 };
 
-const confirmBooking = async (req, res) => {
+// State changes that affect capacity must commit together. MongoDB retries
+// write conflicts, so simultaneous confirmations cannot oversell a room.
+class BookingConflict extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function changeBooking(req, res, action) {
+  const { id } = req.params;
+  const isCancellation = action === "cancel";
+  const userId = req.user.userId;
+
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    return res.status(400).json({ success: false, message: "Invalid booking ID" });
+  }
+  if (isCancellation ? req.user.role !== "student" : !["owner", "admin"].includes(req.user.role)) {
+    return res.status(403).json({ success: false, message: "You cannot perform this booking action" });
+  }
+  const reason = req.body?.reason;
+  if (action === "reject" && (typeof reason !== "string" || !reason.trim())) {
+    return res.status(400).json({ success: false, message: "Rejection reason is required" });
+  }
+
   try {
-    // 1. Authentication check
-    if (!req.user) {
-      return res.status(401).json({
-        success: false,
-        message: "Authentication required",
-      });
-    }
+    const booking = await mongoose.connection.transaction(async (session) => {
+      const query = isCancellation ? { _id: id, student: userId } : { _id: id };
+      const current = await Booking.findOne(query).select("+activeRequestKey +paymentOrderLockUntil").session(session);
+      if (!current) throw new BookingConflict(404, "Booking not found");
 
-    // 2. Only owner or admin can confirm
-    if (req.user.role !== "owner" && req.user.role !== "admin") {
-      return res.status(403).json({
-        success: false,
-        message: "Only owners or admins can confirm bookings",
-      });
-    }
-
-    // 3. Validate booking ID
-    const { id } = req.params;
-
-    if (!mongoose.Types.ObjectId.isValid(id)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid booking ID",
-      });
-    }
-
-    // 4. Find booking
-    const booking = await Booking.findById(id);
-
-    if (!booking) {
-      return res.status(404).json({
-        success: false,
-        message: "Booking not found",
-      });
-    }
-
-    // 5. Booking must be pending
-    if (booking.status !== "pending") {
-      return res.status(400).json({
-        success: false,
-        message: `Booking cannot be confirmed because its current status is "${booking.status}"`,
-      });
-    }
-
-    // 6. If user is owner, verify property ownership
-    if (req.user.role === "owner") {
-      const property = await Property.findOne({
-        _id: booking.property,
-        owner: req.user._id || req.user.id || req.user.userId,
-      });
-
-      if (!property) {
-        return res.status(403).json({
-          success: false,
-          message: "You are not the owner of this property",
-        });
+      const property = await Property.findById(current.property).session(session);
+      if (req.user.role === "owner" && (!property || property.owner.toString() !== userId)) {
+        throw new BookingConflict(403, "You are not the owner of this property");
       }
-    }
 
-    // 7. Confirm booking
-    booking.status = "confirmed";
+      const allowedStatuses = {
+        confirm: ["pending"],
+        reject: ["pending"],
+        cancel: ["pending", "confirmed"],
+        complete: ["confirmed"],
+      };
+      if (!allowedStatuses[action].includes(current.status)) {
+        throw new BookingConflict(400, "Booking action is unavailable because its current status is " + current.status);
+      }
 
-    await booking.save();
+      if (action === "cancel" && (current.paymentStatus === "paid" || current.razorpayOrderId || current.paymentOrderLockUntil > new Date())) {
+        throw new BookingConflict(409, "Payment has started. Contact support to arrange a cancellation or refund.");
+      }
+      if (action === "complete" && current.monthlyRent + current.securityDeposit > 0 && current.paymentStatus !== "paid") {
+        throw new BookingConflict(409, "Payment must be completed before completing this booking");
+      }
 
-    // 8. Return response
+      const room = property?.rooms.id(current.room);
+      if (action === "confirm") {
+        if (!property || property.approvalStatus !== "approved" || !property.isApproved || !property.isActive || !room || room.availableRooms <= 0) {
+          throw new BookingConflict(409, "The selected room is no longer available");
+        }
+        room.availableRooms -= 1;
+        current.inventoryReserved = true;
+        await property.save({ session });
+      }
+
+      if (["cancel", "complete"].includes(action) && current.inventoryReserved) {
+        if (room) {
+          room.availableRooms = Math.min(room.totalRooms, room.availableRooms + 1);
+          await property.save({ session });
+        }
+        current.inventoryReserved = false;
+      }
+
+      const statuses = { confirm: "confirmed", reject: "rejected", cancel: "cancelled", complete: "completed" };
+      current.status = statuses[action];
+      if (action === "reject") current.rejectionReason = reason.trim();
+      if (action !== "confirm") current.activeRequestKey = undefined;
+      await current.save({ session });
+
+      // Internal coordination fields should never be returned to the client.
+      const result = current.toObject();
+      delete result.activeRequestKey;
+      delete result.paymentOrderLockUntil;
+      return result;
+    });
     return res.status(200).json({
       success: true,
-      message: "Booking confirmed successfully",
+      message: "Booking " + booking.status + " successfully",
       booking,
     });
   } catch (error) {
-    console.error("Confirm booking error:", error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed to confirm booking",
-    });
+    if (error instanceof BookingConflict) {
+      return res.status(error.status).json({ success: false, message: error.message });
+    }
+    console.error("Booking action error:", error);
+    return res.status(500).json({ success: false, message: "Failed to update booking" });
   }
-};
+}
 
-const rejectBooking = async (req, res) => {
-  try {
-    // 1. Authentication check
-    if (!req.user) {
-      return res.status(401).json({
-        success: false,
-        message: "Authentication required",
-      });
-    }
-
-    // 2. Only owner or admin can reject
-    if (req.user.role !== "owner" && req.user.role !== "admin") {
-      return res.status(403).json({
-        success: false,
-        message: "Only owners or admins can reject bookings",
-      });
-    }
-
-    // 3. Validate booking ID
-    const { id } = req.params;
-
-    if (!mongoose.Types.ObjectId.isValid(id)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid booking ID",
-      });
-    }
-
-    // 4. Get rejection reason
-    const { reason } = req.body;
-
-    if (!reason || !reason.trim()) {
-      return res.status(400).json({
-        success: false,
-        message: "Rejection reason is required",
-      });
-    }
-
-    // 5. Find booking
-    const booking = await Booking.findById(id);
-
-    if (!booking) {
-      return res.status(404).json({
-        success: false,
-        message: "Booking not found",
-      });
-    }
-
-    // 6. Only pending bookings can be rejected
-    if (booking.status !== "pending") {
-      return res.status(400).json({
-        success: false,
-        message: `Booking cannot be rejected because its current status is "${booking.status}"`,
-      });
-    }
-
-    // 7. Verify property ownership for owner
-    if (req.user.role === "owner") {
-      const ownerId = req.user._id || req.user.id || req.user.userId;
-
-      const property = await Property.findOne({
-        _id: booking.property,
-        owner: ownerId,
-      });
-
-      if (!property) {
-        return res.status(403).json({
-          success: false,
-          message: "You are not the owner of this property",
-        });
-      }
-    }
-
-    // 8. Reject booking
-    booking.status = "rejected";
-    booking.rejectionReason = reason.trim();
-
-    await booking.save();
-
-    // 9. Return response
-    return res.status(200).json({
-      success: true,
-      message: "Booking rejected successfully",
-      reason: reason.trim(),
-      booking,
-    });
-  } catch (error) {
-    console.error("Reject booking error:", error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed to reject booking",
-    });
-  }
-};
-
-const completeBooking = async (req, res) => {
-  try {
-    // 1. Authentication
-    if (!req.user) {
-      return res.status(401).json({
-        success: false,
-        message: "Authentication required",
-      });
-    }
-
-    // 2. Only owner or admin
-    if (req.user.role !== "owner" && req.user.role !== "admin") {
-      return res.status(403).json({
-        success: false,
-        message: "Only owners or admins can complete bookings",
-      });
-    }
-
-    // 3. Validate booking ID
-    const { id } = req.params;
-
-    if (!mongoose.Types.ObjectId.isValid(id)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid booking ID",
-      });
-    }
-
-    // 4. Find booking
-    const booking = await Booking.findById(id);
-
-    if (!booking) {
-      return res.status(404).json({
-        success: false,
-        message: "Booking not found",
-      });
-    }
-
-    // 5. Only confirmed bookings can be completed
-    if (booking.status !== "confirmed") {
-      return res.status(400).json({
-        success: false,
-        message: `Booking cannot be completed because its current status is "${booking.status}"`,
-      });
-    }
-
-    // 6. Verify owner owns the property
-    if (req.user.role === "owner") {
-      const ownerId = req.user._id || req.user.id || req.user.userId;
-
-      const property = await Property.findOne({
-        _id: booking.property,
-        owner: ownerId,
-      });
-
-      if (!property) {
-        return res.status(403).json({
-          success: false,
-          message: "You are not the owner of this property",
-        });
-      }
-    }
-
-    // 7. Complete booking
-    booking.status = "completed";
-
-    await booking.save();
-
-    return res.status(200).json({
-      success: true,
-      message: "Booking completed successfully",
-      booking,
-    });
-  } catch (error) {
-    console.error("Complete booking error:", error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed to complete booking",
-    });
-  }
-};
+const confirmBooking = (req, res) => changeBooking(req, res, "confirm");
+const rejectBooking = (req, res) => changeBooking(req, res, "reject");
+const completeBooking = (req, res) => changeBooking(req, res, "complete");
+const cancelBooking = (req, res) => changeBooking(req, res, "cancel");
 
 const getMyBookings = async (req, res) => {
   try {
@@ -663,107 +512,6 @@ const getBookingById = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Failed to fetch booking details",
-    });
-  }
-};
-
-const cancelBooking = async (req, res) => {
-  try {
-    if (!req.user) {
-      return res.status(401).json({
-        success: false,
-        message: "Authentication required",
-      });
-    }
-
-    if (req.user.role !== "student") {
-      return res.status(403).json({
-        success: false,
-        message: "Only students can cancel bookings",
-      });
-    }
-
-    const { id } = req.params;
-
-    if (!mongoose.Types.ObjectId.isValid(id)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid booking ID",
-      });
-    }
-
-    const studentId = req.user._id || req.user.id || req.user.userId;
-
-    const booking = await Booking.findOne({
-      _id: id,
-      student: studentId,
-    });
-
-    if (!booking) {
-      return res.status(404).json({
-        success: false,
-        message: "Booking not found",
-      });
-    }
-
-    // Already cancelled
-    if (booking.status === "cancelled") {
-      return res.status(400).json({
-        success: false,
-        message: "Booking is already cancelled",
-      });
-    }
-
-    // Don't allow cancellation of completed bookings
-    if (booking.status === "completed") {
-      return res.status(400).json({
-        success: false,
-        message: "Completed bookings cannot be cancelled",
-      });
-    }
-
-    // Only pending or confirmed bookings can be cancelled
-    if (!["pending", "confirmed"].includes(booking.status)) {
-      return res.status(400).json({
-        success: false,
-        message: "This booking cannot be cancelled",
-      });
-    }
-
-    // Change booking status
-    booking.status = "cancelled";
-
-    await booking.save();
-
-    // Return room availability
-    const property = await Property.findById(booking.property);
-
-    if (property) {
-      const room = property.rooms.id(booking.room);
-
-      if (room) {
-        room.availableRooms += 1;
-
-        // Prevent availability from exceeding total rooms
-        if (room.availableRooms > room.totalRooms) {
-          room.availableRooms = room.totalRooms;
-        }
-
-        await property.save();
-      }
-    }
-
-    return res.status(200).json({
-      success: true,
-      message: "Booking cancelled successfully",
-      booking,
-    });
-  } catch (error) {
-    console.error("Cancel booking error:", error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed to cancel booking",
     });
   }
 };
