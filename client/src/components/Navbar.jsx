@@ -170,6 +170,7 @@ const Navbar = () => {
 
               <span>Properties</span>
             </Link>
+            <Link to="/shortlist" className={desktopLinkClass("/shortlist")}>Saved stays</Link>
 
             {/* =========================
                 Student
@@ -528,6 +529,7 @@ const Navbar = () => {
                   aria-hidden="true"
                 />
               </Link>
+              <Link to="/shortlist" onClick={closeMenu} className={mobileLinkClass("/shortlist")}>Saved stays</Link>
 
               {/* =========================
                   Student

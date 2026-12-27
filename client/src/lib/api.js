@@ -1,6 +1,6 @@
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000/api/v1";
 
-export const getProperties = async (params = {}) => {
+export const getProperties = async (params = {}, signal) => {
   const searchParams = new URLSearchParams();
 
   Object.entries(params).forEach(([key, value]) => {
@@ -15,7 +15,7 @@ export const getProperties = async (params = {}) => {
     ? `${API_URL}/properties?${queryString}`
     : `${API_URL}/properties`;
 
-  const response = await fetch(url);
+  const response = await fetch(url, { signal });
 
   const data = await response.json();
 
@@ -150,7 +150,7 @@ export const completeBooking = async (bookingId, token) => {
 };
 
 export const getOwnerProperties = async (token) => {
-  const response = await fetch(`${API_URL}/properties?owner=me`, {
+  const response = await fetch(`${API_URL}/properties/owner`, {
     headers: {
       Authorization: `Bearer ${token}`,
     },

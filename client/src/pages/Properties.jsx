@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Building2,
   CheckCircle2,
@@ -24,6 +24,7 @@ const initialFilters = {
   minRent: "",
   maxRent: "",
   amenities: "",
+  available: "",
   sort: "newest",
 };
 
@@ -38,7 +39,11 @@ const Properties = () => {
   const [pages, setPages] = useState(1);
   const [total, setTotal] = useState(0);
 
+  const requestRef = useRef(null);
   const fetchProperties = useCallback(async () => {
+    requestRef.current?.abort();
+    const controller = new AbortController();
+    requestRef.current = controller;
     try {
       setLoading(true);
       setError("");
@@ -63,12 +68,14 @@ const Properties = () => {
         ...filters,
         page,
         limit: 9,
-      });
+      }, controller.signal);
+      if (controller.signal.aborted) return;
 
       setProperties(data.properties || []);
       setTotal(data.total || 0);
       setPages(data.pages || 1);
     } catch (error) {
+      if (controller.signal.aborted) return;
       console.error("Fetch properties error:", error);
 
       setError(
@@ -80,12 +87,13 @@ const Properties = () => {
       setTotal(0);
       setPages(1);
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   }, [filters, page]);
 
   useEffect(() => {
     fetchProperties();
+    return () => requestRef.current?.abort();
   }, [fetchProperties]);
 
   const handleFiltersChange = (nextFilters) => {
@@ -106,7 +114,7 @@ const Properties = () => {
     Boolean(filters.roomType) ||
     Boolean(filters.minRent) ||
     Boolean(filters.maxRent) ||
-    Boolean(filters.amenities);
+    Boolean(filters.amenities) || Boolean(filters.available);
 
   return (
     <main className="min-h-screen bg-gray-50">

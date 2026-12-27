@@ -17,6 +17,7 @@ const DEFAULT_FILTERS = {
   minRent: "",
   maxRent: "",
   amenities: "",
+  available: "",
   sort: "newest",
 };
 
@@ -172,6 +173,11 @@ const PropertyFilters = ({ filters, setFilters }) => {
           </>
         ),
       })}
+
+      <label className="flex items-center gap-2 text-sm font-semibold text-gray-800">
+        <input type="checkbox" checked={filters.available === "true"} onChange={(event) => updateFilter("available", event.target.checked ? "true" : "")} />
+        Only show available rooms
+      </label>
 
       {/* Monthly Rent */}
       <div>
