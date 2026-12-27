@@ -231,6 +231,11 @@ test("booking and payment API lifecycle", { skip: !testUri && "Set MONGO_TEST_UR
     await action(booking._id, "confirm", owner);
     const result = await order(booking._id);
     const payment = { id: "pay_webhook", order_id: result.order.id, status: "captured", currency: "INR", amount: 600000 };
+    const signed = (body, code) => call(code, "/webhooks/razorpay", { method: "POST", body, headers: { "x-razorpay-signature": signature(process.env.RAZORPAY_WEBHOOK_SECRET, JSON.stringify(body)) } });
+    await signed(null, 400);
+    await webhook({ ...payment, order_id: null });
+    await webhook({ ...payment, order_id: { $ne: null } }, 400);
+    assert.equal((await Booking.findById(booking._id)).paymentStatus, "pending");
     const failedBody = { event: "payment.failed", payload: { payment: { entity: { ...payment, id: "pay_failed", status: "failed" } } } };
     await call(200, "/webhooks/razorpay", { method: "POST", body: failedBody, headers: { "x-razorpay-signature": signature(process.env.RAZORPAY_WEBHOOK_SECRET, JSON.stringify(failedBody)) } });
     assert.equal((await Booking.findById(booking._id)).paymentStatus, "failed");
