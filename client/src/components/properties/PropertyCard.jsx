@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useShortlist, toggleShortlist } from "../../lib/shortlist";
 import { Link } from "react-router-dom";
 import {
   ArrowRight,
@@ -12,9 +13,12 @@ import {
 const PropertyCard = ({ property }) => {
   const [imageLoaded, setImageLoaded] = useState(false);
   const [imageError, setImageError] = useState(false);
-  const [isFavorite, setIsFavorite] = useState(false);
+  const shortlist = useShortlist();
+  const isFavorite = shortlist.includes(property._id);
 
-  const firstRoom = property.rooms?.[0];
+  const firstRoom = property.rooms?.reduce((cheapest, room) =>
+    !cheapest || room.monthlyRent < cheapest.monthlyRent ? room : cheapest, null);
+  const [saveError, setSaveError] = useState("");
 
   const imageUrl = property.images?.[0];
 
@@ -37,7 +41,12 @@ const PropertyCard = ({ property }) => {
     ) || 0;
 
   const handleFavorite = () => {
-    setIsFavorite((current) => !current);
+    try {
+      toggleShortlist(property._id);
+      setSaveError("");
+    } catch {
+      setSaveError("Unable to save on this device.");
+    }
   };
 
   return (
@@ -168,11 +177,11 @@ const PropertyCard = ({ property }) => {
               fill="currentColor"
               aria-hidden="true"
             />
-            4.5
+            {property.rating?.count > 0 ? Number(property.rating.average).toFixed(1) : "New"}
           </span>
 
           <span className="text-xs text-gray-400">
-            Verified property
+            {property.rating?.count > 0 ? `${property.rating.count} ratings` : "No ratings yet"}
           </span>
         </div>
 
@@ -248,6 +257,8 @@ const PropertyCard = ({ property }) => {
             </p>
           </div>
         </div>
+
+        {saveError && <p role="alert" className="mt-2 text-sm text-red-600">{saveError}</p>}
 
         {/* CTA */}
         <Link

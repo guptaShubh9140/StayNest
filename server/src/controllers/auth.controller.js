@@ -4,18 +4,19 @@ const generateToken = require("../utils/generateToken");
 
 const registerUser = async (req, res) => {
   try {
-    const { name, email, password, phone } = req.body;
+    const { name, email, password, phone } = req.body || {};
+    const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
 
     // 1. Validate required fields
-    if (!name || !email || !password) {
+    if (typeof name !== "string" || !name.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) || typeof password !== "string" || password.length < 6 || Buffer.byteLength(password) > 72) {
       return res.status(400).json({
         success: false,
-        message: "Name, email and password are required",
+        message: "Enter a valid name, email and password (at least 6 characters, at most 72 bytes)",
       });
     }
 
     // 2. Check whether the user already exists
-    const existingUser = await User.findOne({ email });
+    const existingUser = await User.findOne({ email: normalizedEmail });
 
     if (existingUser) {
       return res.status(409).json({
@@ -31,7 +32,7 @@ const registerUser = async (req, res) => {
     // 4. Create the user
     const user = await User.create({
       name,
-      email,
+      email: normalizedEmail,
       password: hashedPassword,
       phone,
       role: "student",
@@ -50,6 +51,7 @@ const registerUser = async (req, res) => {
       },
     });
   } catch (error) {
+    if (error.code === 11000) return res.status(409).json({ success: false, message: "User already exists with this email" });
     console.error("Registration error:", error);
 
     res.status(500).json({
@@ -61,10 +63,10 @@ const registerUser = async (req, res) => {
 
 const loginUser = async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { email, password } = req.body || {};
 
     // 1. Validate input
-    if (!email || !password) {
+    if (typeof email !== "string" || !email.trim() || typeof password !== "string" || !password) {
       return res.status(400).json({
         success: false,
         message: "Email and password are required",
@@ -72,7 +74,7 @@ const loginUser = async (req, res) => {
     }
 
     // 2. Find user
-    const user = await User.findOne({ email });
+    const user = await User.findOne({ email: email.trim().toLowerCase() });
 
     if (!user) {
       return res.status(401).json({

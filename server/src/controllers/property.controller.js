@@ -1,4 +1,5 @@
 const Property = require("../models/Property");
+const { escapeRegex, validateSearch } = require("../utils/propertySearch");
 
 // ==========================================
 // CREATE PROPERTY
@@ -106,6 +107,8 @@ const createProperty = async (req, res) => {
 
 const getProperties = async (req, res) => {
   try {
+    const validationError = validateSearch(req.query);
+    if (validationError) return res.status(400).json({ success: false, message: validationError });
     const {
       city,
       area,
@@ -115,6 +118,7 @@ const getProperties = async (req, res) => {
       maxRent,
       amenities,
       roomType,
+      available,
       page = 1,
       limit = 10,
       sort = "newest",
@@ -152,7 +156,7 @@ const getProperties = async (req, res) => {
     // City filter
     if (city) {
       query["address.city"] = {
-        $regex: city.trim(),
+        $regex: escapeRegex(city.trim()),
         $options: "i",
       };
     }
@@ -160,7 +164,7 @@ const getProperties = async (req, res) => {
     // Area filter
     if (area) {
       query["address.area"] = {
-        $regex: area.trim(),
+        $regex: escapeRegex(area.trim()),
         $options: "i",
       };
     }
@@ -218,6 +222,10 @@ const getProperties = async (req, res) => {
       };
     }
 
+    if (available === "true") {
+      query.rooms = { $elemMatch: { ...query.rooms?.$elemMatch, availableRooms: { $gt: 0 } } };
+    }
+
     // Pagination
     const pageNumber = Math.max(Number(page) || 1, 1);
 
@@ -249,7 +257,7 @@ const getProperties = async (req, res) => {
     const [properties, total] = await Promise.all([
       Property.find(query)
         .populate("owner", "name email")
-        .sort(sortOption)
+        .sort({ ...sortOption, _id: 1 })
         .skip(skip)
         .limit(limitNumber),
 
@@ -281,6 +289,7 @@ const getProperties = async (req, res) => {
 const getPropertyById = async (req, res) => {
   try {
     const { id } = req.params;
+    if (!/^[a-f0-9]{24}$/i.test(id)) return res.status(404).json({ success: false, message: "Property not found" });
 
     const property = await Property.findOne({
       _id: id,

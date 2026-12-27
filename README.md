@@ -15,7 +15,9 @@ The platform provides separate experiences for **Students, Property Owners and A
 - User registration and login
 - JWT-based authentication
 - Browse approved properties
-- Search and filter properties
+- Search and filter properties (literal location search, available-room filter and validated rent/pagination)
+- Save properties in a persistent browser shortlist and compare up to three stays side by side
+- View actual property ratings and lowest room rent
 - View detailed property information
 - View rooms, rent, security deposit and availability
 - Create property bookings

@@ -5,6 +5,7 @@ import Profile from "./pages/Profile";
 
 import Home from "./pages/Home";
 import Properties from "./pages/Properties";
+import Shortlist from "./pages/Shortlist";
 import PropertyDetails from "./pages/PropertyDetails";
 import Bookings from "./pages/Bookings";
 import Login from "./pages/Login";
@@ -36,6 +37,7 @@ function App() {
         {/* Public Routes */}
         <Route path="/" element={<Home />} />
         <Route path="/properties" element={<Properties />} />
+        <Route path="/shortlist" element={<Shortlist />} />
         <Route path="/properties/:id" element={<PropertyDetails />} />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
