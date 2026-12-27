@@ -10,7 +10,7 @@ const ProtectedRoute = () => {
 
   try {
     JSON.parse(userData);
-  } catch (error) {
+  } catch {
     localStorage.removeItem("token");
     localStorage.removeItem("user");
 

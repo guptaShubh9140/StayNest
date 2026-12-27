@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  Building2,
-  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Search,
@@ -92,8 +90,11 @@ const Properties = () => {
   }, [filters, page]);
 
   useEffect(() => {
-    fetchProperties();
-    return () => requestRef.current?.abort();
+    const timer = setTimeout(fetchProperties, 150);
+    return () => {
+      clearTimeout(timer);
+      requestRef.current?.abort();
+    };
   }, [fetchProperties]);
 
   const handleFiltersChange = (nextFilters) => {

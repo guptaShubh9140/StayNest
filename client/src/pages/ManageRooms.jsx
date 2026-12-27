@@ -20,7 +20,7 @@ import {
   updateProperty,
 } from "../lib/api";
 
-import { useToast } from "../components/ui/Toast";
+import { useToast } from "../components/ui/toastContext";
 import Modal from "../components/ui/Modal";
 import Button from "../components/ui/Button";
 import Card from "../components/ui/Card";
@@ -132,7 +132,7 @@ const ManageRooms = () => {
     };
 
     fetchProperty();
-  }, [id, navigate]);
+  }, [id, navigate, showError]);
 
   // --------------------------------
   // Room changes
@@ -388,6 +388,7 @@ const ManageRooms = () => {
         id,
         {
           rooms: rooms.map((room) => ({
+            ...(room._id && { _id: room._id }),
             roomType: room.roomType,
             totalRooms: Number(
               room.totalRooms

@@ -2,7 +2,6 @@ import {
   ArrowRight,
   Building2,
   CheckCircle2,
-  ChevronRight,
   Clock3,
   MapPin,
   Search,
@@ -13,7 +12,6 @@ import {
 import { Link } from "react-router-dom";
 
 import Footer from "../components/layout/Footer";
-import Button from "../components/ui/Button";
 
 const Home = () => {
   const benefits = [

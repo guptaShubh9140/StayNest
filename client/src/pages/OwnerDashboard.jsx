@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   ArrowRight,
@@ -10,7 +10,6 @@ import {
   ClipboardList,
   Clock3,
   Home,
-  MapPin,
   Plus,
   RefreshCw,
   ShieldCheck,
@@ -23,7 +22,7 @@ import {
 import OwnerBookingNotifications from "../components/notifications/OwnerBookingNotifications";
 import Modal from "../components/ui/Modal";
 import StatusBadge from "../components/ui/StatusBadge";
-import { useToast } from "../components/ui/Toast";
+import { useToast } from "../components/ui/toastContext";
 
 import {
   getOwnerBookings,
@@ -39,7 +38,7 @@ const OwnerDashboard = () => {
 
   const storedUser = localStorage.getItem("user");
 
-  let user = null;
+  let user;
 
   try {
     user = JSON.parse(storedUser || "null");
@@ -71,7 +70,7 @@ const OwnerDashboard = () => {
   // FETCH BOOKINGS
   // ========================================
 
-  const fetchBookings = async () => {
+  const fetchBookings = useCallback(async () => {
     try {
       setLoading(true);
       setError("");
@@ -91,11 +90,12 @@ const OwnerDashboard = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [token]);
 
   useEffect(() => {
-    fetchBookings();
-  }, []);
+    const timer = setTimeout(() => fetchBookings(), 0);
+    return () => clearTimeout(timer);
+  }, [fetchBookings]);
 
   // ========================================
   // BOOKING COUNTS
@@ -877,7 +877,7 @@ const OwnerDashboard = () => {
 
                         {/* Confirmed */}
 
-                        {status === "confirmed" && (
+                        {status === "confirmed" && (paymentStatus === "paid" || monthlyRent + securityDeposit === 0) && (
                           <button
                             type="button"
                             onClick={() =>

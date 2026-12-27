@@ -6,14 +6,12 @@ import {
   X,
 } from "lucide-react";
 import {
-  createContext,
   useCallback,
-  useContext,
   useMemo,
   useState,
 } from "react";
 
-const ToastContext = createContext(null);
+import { ToastContext } from "./toastContext";
 
 const toastStyles = {
   success: {
@@ -245,16 +243,4 @@ export const ToastProvider = ({ children }) => {
       </div>
     </ToastContext.Provider>
   );
-};
-
-export const useToast = () => {
-  const context = useContext(ToastContext);
-
-  if (!context) {
-    throw new Error(
-      "useToast must be used inside ToastProvider"
-    );
-  }
-
-  return context;
 };

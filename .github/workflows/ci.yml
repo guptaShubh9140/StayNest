@@ -8,6 +8,8 @@ permissions:
 jobs:
   server:
     runs-on: ubuntu-latest
+    env:
+      MONGO_TEST_URI: mongodb://127.0.0.1:27017/?replicaSet=staynest-test
     defaults:
       run:
         working-directory: server
@@ -19,6 +21,19 @@ jobs:
           cache: npm
           cache-dependency-path: server/package-lock.json
       - run: npm ci
+      - name: Start isolated MongoDB replica set
+        run: |
+          docker run -d --name staynest-mongo -p 127.0.0.1:27017:27017 mongo:8 --replSet staynest-test --bind_ip_all
+          for attempt in $(seq 1 30); do
+            if docker exec staynest-mongo mongosh --quiet --eval 'db.adminCommand({ping:1}).ok' 2>/dev/null | grep -q 1; then break; fi
+            sleep 2
+          done
+          docker exec staynest-mongo mongosh --quiet --eval 'rs.initiate({_id:"staynest-test",members:[{_id:0,host:"127.0.0.1:27017"}]})'
+          for attempt in $(seq 1 30); do
+            if docker exec staynest-mongo mongosh --quiet --eval 'db.hello().isWritablePrimary' 2>/dev/null | grep -q true; then exit 0; fi
+            sleep 2
+          done
+          exit 1
       - run: npm test
   client:
     runs-on: ubuntu-latest
@@ -33,4 +48,5 @@ jobs:
           cache: npm
           cache-dependency-path: client/package-lock.json
       - run: npm ci
+      - run: npm run lint
       - run: npm run build

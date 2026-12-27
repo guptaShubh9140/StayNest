@@ -1,21 +1,18 @@
 import {
   Bell,
   BellRing,
-  Check,
   CheckCheck,
   CircleCheck,
   CircleDollarSign,
   Clock3,
   CreditCard,
   Info,
-  Loader2,
   RotateCcw,
-  UserRound,
   X,
   XCircle,
   CalendarDays,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { getOwnerBookings } from "../../lib/api";
 
@@ -28,13 +25,21 @@ const NotificationBell = () => {
   const [isOpen, setIsOpen] = useState(false);
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [readNotifications, setReadNotifications] = useState([]);
+  const [readNotifications, setReadNotifications] = useState(() => {
+    try {
+      const stored = JSON.parse(localStorage.getItem(READ_NOTIFICATIONS_KEY) || "[]");
+      return Array.isArray(stored) ? stored : [];
+    } catch {
+      return [];
+    }
+  });
+  const [now, setNow] = useState(() => Date.now());
 
   const dropdownRef = useRef(null);
 
   const token = localStorage.getItem("token");
 
-  let user = null;
+  let user;
 
   try {
     user = JSON.parse(localStorage.getItem("user") || "null");
@@ -45,31 +50,10 @@ const NotificationBell = () => {
   const role = user?.role;
 
   // --------------------------------------------------
-  // Load read notification IDs
-  // --------------------------------------------------
-
-  useEffect(() => {
-    try {
-      const stored = localStorage.getItem(READ_NOTIFICATIONS_KEY);
-
-      if (stored) {
-        const parsed = JSON.parse(stored);
-
-        if (Array.isArray(parsed)) {
-          setReadNotifications(parsed);
-        }
-      }
-    } catch (error) {
-      console.error("Failed to load read notifications:", error);
-      setReadNotifications([]);
-    }
-  }, []);
-
-  // --------------------------------------------------
   // Fetch notifications
   // --------------------------------------------------
 
-  const fetchNotifications = async () => {
+  const fetchNotifications = useCallback(async () => {
     if (!token || !role) {
       return;
     }
@@ -111,23 +95,23 @@ const NotificationBell = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [token, role]);
 
   // --------------------------------------------------
   // Initial fetch + automatic refresh
   // --------------------------------------------------
 
   useEffect(() => {
-    fetchNotifications();
-
+    const timer = setTimeout(fetchNotifications, 0);
     const interval = setInterval(() => {
+      setNow(Date.now());
       fetchNotifications();
     }, 30000);
-
     return () => {
+      clearTimeout(timer);
       clearInterval(interval);
     };
-  }, [role]);
+  }, [fetchNotifications]);
 
   // --------------------------------------------------
   // Notification configuration
@@ -479,7 +463,7 @@ const NotificationBell = () => {
       return "";
     }
 
-    const diff = Date.now() - timestamp;
+    const diff = now - timestamp;
 
     const minute = 60 * 1000;
     const hour = 60 * minute;

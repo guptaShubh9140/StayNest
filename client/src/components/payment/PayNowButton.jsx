@@ -1,14 +1,15 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import {
   createPaymentOrder,
   verifyPayment,
 } from "../../lib/api";
 
-import { useToast } from "../ui/Toast";
+import { useToast } from "../ui/toastContext";
 
 const PayNowButton = ({ bookingId, token, amount }) => {
   const [loading, setLoading] = useState(false);
+  const checkoutActive = useRef(false);
 
   const {
     success: showSuccess,
@@ -20,7 +21,7 @@ const PayNowButton = ({ bookingId, token, amount }) => {
   };
 
   const handlePayment = async () => {
-    if (loading) return;
+    if (checkoutActive.current) return;
 
     if (!bookingId || !token) {
       showError(
@@ -30,7 +31,18 @@ const PayNowButton = ({ bookingId, token, amount }) => {
       return;
     }
 
+    if (!window.Razorpay) {
+      showError("Unable to start payment", "Razorpay checkout is unavailable. Refresh and try again.");
+      return;
+    }
+
+    const releaseCheckout = () => {
+      checkoutActive.current = false;
+      setLoading(false);
+    };
+
     try {
+      checkoutActive.current = true;
       setLoading(true);
 
       // --------------------------------------------------
@@ -62,7 +74,7 @@ const PayNowButton = ({ bookingId, token, amount }) => {
       // 3. Razorpay Checkout
       // --------------------------------------------------
       const options = {
-        key: import.meta.env.VITE_RAZORPAY_KEY_ID,
+        key: data.keyId || import.meta.env.VITE_RAZORPAY_KEY_ID,
 
         amount: order.amount,
         currency: order.currency,
@@ -123,14 +135,14 @@ const PayNowButton = ({ bookingId, token, amount }) => {
               error.message ||
                 "If money was deducted, please contact support."
             );
+          } finally {
+            releaseCheckout();
           }
         },
 
         modal: {
           ondismiss: function () {
-            console.log(
-              "Razorpay checkout closed by user."
-            );
+            releaseCheckout();
           },
         },
 
@@ -180,8 +192,7 @@ const PayNowButton = ({ bookingId, token, amount }) => {
         error.message ||
           "Please try again."
       );
-    } finally {
-      setLoading(false);
+      releaseCheckout();
     }
   };
 

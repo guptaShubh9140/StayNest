@@ -29,11 +29,11 @@ const Navbar = () => {
   const token = localStorage.getItem("token");
   const userData = localStorage.getItem("user");
 
-  let user = null;
+  let user;
 
   try {
     user = userData ? JSON.parse(userData) : null;
-  } catch (error) {
+  } catch {
     user = null;
   }
 

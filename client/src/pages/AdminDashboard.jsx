@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 
 import { getAdminStats } from "../lib/api";
-import { useToast } from "../components/ui/Toast";
+import { useToast } from "../components/ui/toastContext";
 import Button from "../components/ui/Button";
 import Card from "../components/ui/Card";
 
@@ -26,6 +26,8 @@ const LoadingBlock = ({ className = "" }) => (
     className={`animate-pulse rounded-xl bg-gray-200 ${className}`}
   />
 );
+
+const EMPTY_STATS = {};
 
 const AdminDashboard = () => {
   const navigate = useNavigate();
@@ -73,12 +75,13 @@ const AdminDashboard = () => {
   }, [navigate, showError]);
 
   useEffect(() => {
-    fetchStats();
+    const timer = setTimeout(() => fetchStats(), 0);
+    return () => clearTimeout(timer);
   }, [fetchStats]);
 
   const users = stats?.users || {};
-  const properties = stats?.properties || {};
-  const bookings = stats?.bookings || {};
+  const properties = stats?.properties || EMPTY_STATS;
+  const bookings = stats?.bookings || EMPTY_STATS;
 
   const propertyApprovalRate = useMemo(() => {
     const total = Number(properties.total || 0);

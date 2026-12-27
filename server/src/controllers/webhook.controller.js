@@ -1,112 +1,37 @@
-const crypto = require("crypto");
-
 const Booking = require("../models/Booking");
+const { validSignature, matchesBooking, recordCapturedPayment } = require("../utils/payment");
 
-const handleRazorpayWebhook = async (req, res) => {
+async function handleRazorpayWebhook(req, res) {
+  const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
+  if (!secret) return res.status(503).json({ success: false, message: "Webhook secret not configured" });
+  if (!Buffer.isBuffer(req.body) || !validSignature(secret, req.body, req.headers["x-razorpay-signature"])) {
+    return res.status(400).json({ success: false, message: "Invalid webhook signature" });
+  }
+  let event;
   try {
-    console.log("========== RAZORPAY WEBHOOK RECEIVED ==========");
-    console.log("Webhook request received");
-    
-    const webhookSignature = req.headers["x-razorpay-signature"];
+    event = JSON.parse(req.body.toString());
+  } catch {
+    return res.status(400).json({ success: false, message: "Invalid webhook body" });
+  }
 
-    if (!webhookSignature) {
-      return res.status(400).json({
-        success: false,
-        message: "Webhook signature missing",
-      });
-    }
-
-    const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
-
-    if (!webhookSecret) {
-      console.error("RAZORPAY_WEBHOOK_SECRET is not configured");
-
-      return res.status(500).json({
-        success: false,
-        message: "Webhook secret not configured",
-      });
-    }
-
-    // IMPORTANT:
-    // req.body must be the raw request body Buffer.
-    const generatedSignature = crypto
-      .createHmac("sha256", webhookSecret)
-      .update(req.body)
-      .digest("hex");
-
-    if (generatedSignature !== webhookSignature) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid webhook signature",
-      });
-    }
-
-    const event = JSON.parse(req.body.toString());
-
-    console.log("Razorpay webhook received:", event.event);
-
-    // Handle successful captured payment
-    if (event.event === "payment.captured") {
+  try {
+    if (["payment.captured", "payment.failed"].includes(event.event)) {
       const payment = event.payload?.payment?.entity;
-
-      if (!payment) {
-        return res.status(400).json({
-          success: false,
-          message: "Payment data missing",
-        });
-      }
-
-      const razorpayPaymentId = payment.id;
-
-      const razorpayOrderId = payment.order_id;
-
-      if (!razorpayPaymentId || !razorpayOrderId) {
-        return res.status(400).json({
-          success: false,
-          message: "Payment identifiers missing",
-        });
-      }
-
-      const booking = await Booking.findOne({
-        razorpayOrderId,
-      });
-
-      if (!booking) {
-        console.warn("Booking not found for Razorpay order:", razorpayOrderId);
-
-        // Return 200 so Razorpay doesn't keep retrying
-        // an event for a booking that does not exist.
-        return res.status(200).json({
-          success: true,
-          message: "Webhook received",
-        });
-      }
-
-      if (booking.paymentStatus !== "paid") {
-        booking.paymentStatus = "paid";
-
-        booking.razorpayPaymentId = razorpayPaymentId;
-
-        await booking.save();
-
-        console.log("Booking payment updated:", booking._id.toString());
+      if (!payment?.id || !payment.order_id) return res.status(400).json({ success: false, message: "Payment identifiers missing" });
+      const booking = await Booking.findOne({ razorpayOrderId: payment.order_id });
+      if (!booking) return res.status(200).json({ success: true, message: "Webhook received" });
+      if (!matchesBooking(booking, payment)) return res.status(400).json({ success: false, message: "Payment does not match booking" });
+      if (event.event === "payment.captured" && payment.status === "captured") {
+        await recordCapturedPayment(booking, payment);
+      } else if (event.event === "payment.failed" && payment.status === "failed") {
+        await Booking.updateOne({ _id: booking._id, razorpayOrderId: payment.order_id, paymentStatus: "pending" }, { $set: { paymentStatus: "failed" } });
       }
     }
-
-    return res.status(200).json({
-      success: true,
-      message: "Webhook processed successfully",
-    });
+    return res.status(200).json({ success: true, message: "Webhook processed successfully" });
   } catch (error) {
     console.error("Razorpay webhook error:", error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Webhook processing failed",
-    });
+    return res.status(500).json({ success: false, message: "Webhook processing failed" });
   }
-};
+}
 
-module.exports = {
-  handleRazorpayWebhook,
-};
+module.exports = { handleRazorpayWebhook };
