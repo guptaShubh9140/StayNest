@@ -78,6 +78,16 @@ export const verifyPayment = async (paymentData, token) => {
   return data;
 };
 
+export const syncPaymentStatus = async (bookingId, token) => {
+  const response = await fetch(`${API_URL}/payments/sync/${bookingId}`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.message || "Failed to check payment status");
+  return data;
+};
+
 export const getOwnerBookings = async (token) => {
   const response = await fetch(`${API_URL}/bookings/owner`, {
     headers: {

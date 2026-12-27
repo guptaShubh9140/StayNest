@@ -18,6 +18,7 @@ test("booking and payment API lifecycle", { skip: !testUri && "Set MONGO_TEST_UR
   let failNextOrder = false;
   t.mock.method(Razorpay.prototype, "addResources", function () {
     this.orders = {
+      fetchPayments: async (id) => ({ items: [...payments.values()].filter((payment) => payment.order_id === id) }),
       create: async (data) => {
         if (failNextOrder) {
           failNextOrder = false;
@@ -229,7 +230,7 @@ test("booking and payment API lifecycle", { skip: !testUri && "Set MONGO_TEST_UR
     const booking = await book();
     await action(booking._id, "confirm", owner);
     const result = await order(booking._id);
-    const payment = paymentFor(result.order.id, "pay_webhook");
+    const payment = { id: "pay_webhook", order_id: result.order.id, status: "captured", currency: "INR", amount: 600000 };
     const failedBody = { event: "payment.failed", payload: { payment: { entity: { ...payment, id: "pay_failed", status: "failed" } } } };
     await call(200, "/webhooks/razorpay", { method: "POST", body: failedBody, headers: { "x-razorpay-signature": signature(process.env.RAZORPAY_WEBHOOK_SECRET, JSON.stringify(failedBody)) } });
     assert.equal((await Booking.findById(booking._id)).paymentStatus, "failed");
@@ -247,6 +248,33 @@ test("booking and payment API lifecycle", { skip: !testUri && "Set MONGO_TEST_UR
     await call(200, "/bookings/owner", { token: owner });
     await call(200, "/bookings/admin", { token: admin });
     await call(200, "/admin/stats", { token: admin });
+    assert.equal(await availability(), 1);
+  });
+
+  await t.test("gateway status reconciliation records failed attempts, prevents duplicate payment and recovers capture without a webhook", async () => {
+    const booking = await book();
+    await action(booking._id, "confirm", owner);
+    const result = await order(booking._id);
+    const sync = (token = student, code = 200) => call(code, `/payments/sync/${booking._id}`, { token, method: "POST" });
+    await sync(otherStudent, 404);
+    await sync(owner, 403);
+    const failed = paymentFor(result.order.id, "pay_sync_failed", "failed");
+    assert.equal((await sync()).paymentStatus, "failed");
+    assert.equal((await order(booking._id, student, 200)).order.id, result.order.id);
+    const retry = paymentFor(result.order.id, "pay_sync_retry", "authorized");
+    const processing = await order(booking._id, student, 200);
+    assert.equal(processing.processing, true);
+    assert.equal(processing.order, undefined);
+    paymentFor(result.order.id, retry.id, "captured");
+    const recovered = await order(booking._id, student, 200);
+    assert.equal(recovered.paymentStatus, "paid");
+    assert.equal(recovered.order, undefined);
+    assert.equal((await Booking.findById(booking._id)).razorpayPaymentId, retry.id);
+    assert.equal((await sync()).paymentStatus, "paid");
+    assert.equal((await order(booking._id, student, 200)).paymentStatus, "paid");
+    await webhook(failed, 200);
+    assert.equal((await Booking.findById(booking._id)).paymentStatus, "paid");
+    await action(booking._id, "complete", owner);
     assert.equal(await availability(), 1);
   });
 });

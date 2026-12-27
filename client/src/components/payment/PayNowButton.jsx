@@ -2,18 +2,20 @@ import { useRef, useState } from "react";
 
 import {
   createPaymentOrder,
+  syncPaymentStatus,
   verifyPayment,
 } from "../../lib/api";
 
 import { useToast } from "../ui/toastContext";
 
-const PayNowButton = ({ bookingId, token, amount }) => {
+const PayNowButton = ({ bookingId, token, amount, onPaymentUpdate }) => {
   const [loading, setLoading] = useState(false);
   const checkoutActive = useRef(false);
 
   const {
     success: showSuccess,
     error: showError,
+    info: showInfo,
   } = useToast();
 
   const formatCurrency = (value) => {
@@ -41,6 +43,17 @@ const PayNowButton = ({ bookingId, token, amount }) => {
       setLoading(false);
     };
 
+    const sync = async () => {
+      try {
+        const result = await syncPaymentStatus(bookingId, token);
+        onPaymentUpdate?.(result);
+        return result;
+      } catch (error) {
+        console.warn("Unable to refresh payment status:", error.message);
+        return null;
+      }
+    };
+
     try {
       checkoutActive.current = true;
       setLoading(true);
@@ -54,6 +67,18 @@ const PayNowButton = ({ bookingId, token, amount }) => {
       );
 
       const { order } = data;
+
+      onPaymentUpdate?.({ ...data, razorpayOrderId: order?.id || data.razorpayOrderId });
+      if (data.paymentStatus === "paid") {
+        showSuccess("Payment verified", "Your existing payment has been confirmed.");
+        releaseCheckout();
+        return;
+      }
+      if (data.processing) {
+        showInfo("Payment is processing", "The gateway is still capturing your payment. Check again shortly.");
+        releaseCheckout();
+        return;
+      }
 
       if (!order || !order.id) {
         throw new Error(
@@ -107,10 +132,7 @@ const PayNowButton = ({ bookingId, token, amount }) => {
               token
             );
 
-            console.log(
-              "Payment verification result:",
-              result
-            );
+            onPaymentUpdate?.(result);
 
             // --------------------------------------------------
             // 5. Success
@@ -122,19 +144,20 @@ const PayNowButton = ({ bookingId, token, amount }) => {
               )} has been completed successfully.`
             );
 
-            // Refresh booking data
-            window.location.reload();
           } catch (error) {
             console.error(
               "Payment verification error:",
               error
             );
 
-            showError(
-              "Payment verification failed",
-              error.message ||
-                "If money was deducted, please contact support."
-            );
+            const current = await sync();
+            if (current?.paymentStatus === "paid") {
+              showSuccess("Payment verified", "Your payment has been confirmed.");
+            } else if (current?.processing) {
+              showInfo("Payment is processing", "The gateway is still capturing your payment. Check again shortly.");
+            } else {
+              showError("Payment verification failed", error.message || "If money was deducted, please contact support.");
+            }
           } finally {
             releaseCheckout();
           }
@@ -143,6 +166,7 @@ const PayNowButton = ({ bookingId, token, amount }) => {
         modal: {
           ondismiss: function () {
             releaseCheckout();
+            void sync();
           },
         },
 
@@ -154,13 +178,17 @@ const PayNowButton = ({ bookingId, token, amount }) => {
       const razorpay = new window.Razorpay(
         options
       );
+      const reportedFailures = new Set();
 
       // --------------------------------------------------
       // 6. Payment failure
       // --------------------------------------------------
       razorpay.on(
         "payment.failed",
-        function (response) {
+        async function (response) {
+          const attemptId = response?.error?.metadata?.payment_id;
+          if (attemptId && reportedFailures.has(attemptId)) return;
+          if (attemptId) reportedFailures.add(attemptId);
           console.error(
             "Payment failed:",
             response.error
@@ -174,6 +202,7 @@ const PayNowButton = ({ bookingId, token, amount }) => {
             "Payment failed",
             `${errorMessage} Your booking has not been marked as paid.`
           );
+          await sync();
         }
       );
 
