@@ -101,3 +101,13 @@ StayNest also reconciles the gateway's payment attempts after checkout failure o
 Run `npm test` from `server` for the regression suite. To include the full booking/payment API integration tests, set `MONGO_TEST_URI` to a dedicated MongoDB replica-set URI before running the command. The integration test uses a uniquely named temporary database and a simulated Razorpay SDK, so it never creates external payment orders or uses real payment credentials.
 
 Run `npm run lint` and `npm run build` from `client` to check the frontend code and verify the production build. GitHub Actions runs the integration tests with a temporary MongoDB replica set and checks the React client for pull requests and pushes to `main`.
+
+## Deployment
+
+The repository root contains a multi-stage Dockerfile that builds the React frontend and serves it alongside the Express API. Deploy it on a Docker-compatible host and expose the service's `PORT` (8080 by default). The frontend uses the same origin for `/api/v1`; direct links such as `/properties` and `/bookings` work through the production SPA fallback.
+
+For Render, the included `render.yaml` Blueprint provisions one Docker web service with a generated JWT secret and prompts for the external service credentials. Use MongoDB Atlas for persistent storage, and allow the Render service's outbound IP ranges in the Atlas project's network access list. The Blueprint defaults to the free Singapore instance for a demonstration deployment; free instances can sleep while idle, so use an always-on instance when dependable webhook delivery and production availability are required.
+
+Configure the runtime's secret variables `MONGO_URI`, `JWT_SECRET`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET`. Use a persistent, authenticated MongoDB replica set. Set the HTTP health check to `/api/v1/health`. After the HTTPS domain is available, register `https://<your-domain>/api/v1/webhooks/razorpay` in Razorpay Test Mode with the same signing secret and the `payment.failed` and `payment.captured` events.
+
+To create the first administrator, run `npm run bootstrap:admin` from `server` inside a trusted runtime with `MONGO_URI`, `STAYNEST_ADMIN_EMAIL` and `STAYNEST_ADMIN_PASSWORD` set as secrets. Set a unique email and strong password; the script does not change an existing account's role or password. Remove the bootstrap password variable after use. Regular public registration creates student accounts, and administrators can assign owner roles through the admin dashboard.
