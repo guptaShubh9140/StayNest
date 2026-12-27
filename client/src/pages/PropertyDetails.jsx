@@ -35,7 +35,7 @@ import StatusBadge from "../components/ui/StatusBadge";
 
 import ErrorState from "../components/ui/ErrorState";
 
-import { useToast } from "../components/ui/Toast";
+import { useToast } from "../components/ui/toastContext";
 
 const getTodayDate = () => {
   const date = new Date();
@@ -121,26 +121,6 @@ const formatGender = (value) => {
     .replace(/[-_]/g, " ")
 
     .replace(/\b\w/g, (char) => char.toUpperCase());
-};
-
-const getMinimumEndDate = (startDate) => {
-  if (!startDate) return "";
-
-  const date = new Date(`${startDate}T00:00:00`);
-
-  if (Number.isNaN(date.getTime())) {
-    return "";
-  }
-
-  date.setDate(date.getDate() + 1);
-
-  const year = date.getFullYear();
-
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-
-  const day = String(date.getDate()).padStart(2, "0");
-
-  return `${year}-${month}-${day}`;
 };
 
 const addMonthsToDate = (dateString, months) => {
@@ -235,7 +215,7 @@ const PropertyDetails = () => {
     return [...new Set(propertyImages.filter(Boolean))];
   }, [property]);
 
-  const rooms = property?.rooms || [];
+  const rooms = useMemo(() => property?.rooms || [], [property?.rooms]);
   const amenities = property?.amenities || [];
 
   const rules = property?.rules || [];
@@ -265,12 +245,6 @@ const PropertyDetails = () => {
   }, [availableRooms]);
 
   const currentImage = images[selectedImage];
-
-  const propertyLocation = [property?.address?.area, property?.address?.city]
-
-    .filter(Boolean)
-
-    .join(", ");
 
   const fullLocation = [
     property?.address?.street,

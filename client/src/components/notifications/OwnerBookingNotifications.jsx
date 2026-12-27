@@ -7,7 +7,6 @@ import {
   CreditCard,
   RefreshCw,
   RotateCcw,
-  Users,
   XCircle,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -18,6 +17,12 @@ const OwnerBookingNotifications = () => {
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60000);
+    return () => clearInterval(timer);
+  }, []);
 
   // --------------------------------------------------
   // Fetch owner bookings
@@ -48,7 +53,8 @@ const OwnerBookingNotifications = () => {
   };
 
   useEffect(() => {
-    fetchOwnerBookings();
+    const timer = setTimeout(() => fetchOwnerBookings(), 0);
+    return () => clearTimeout(timer);
   }, []);
 
   // --------------------------------------------------
@@ -219,10 +225,6 @@ const OwnerBookingNotifications = () => {
     (booking) => String(booking?.status || "").toLowerCase() === "pending",
   ).length;
 
-  const confirmedCount = bookings.filter(
-    (booking) => String(booking?.status || "").toLowerCase() === "confirmed",
-  ).length;
-
   const paidCount = bookings.filter(
     (booking) => String(booking?.paymentStatus || "").toLowerCase() === "paid",
   ).length;
@@ -242,7 +244,7 @@ const OwnerBookingNotifications = () => {
       return "";
     }
 
-    const difference = Date.now() - timestamp;
+    const difference = now - timestamp;
 
     const minute = 60 * 1000;
     const hour = 60 * minute;

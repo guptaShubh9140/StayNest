@@ -20,7 +20,7 @@ import {
 
 import { getPropertyById, updateProperty } from "../lib/api";
 
-import { useToast } from "../components/ui/Toast";
+import { useToast } from "../components/ui/toastContext";
 import Button from "../components/ui/Button";
 import Card from "../components/ui/Card";
 import Input from "../components/ui/Input";
@@ -179,7 +179,7 @@ const EditProperty = () => {
     };
 
     fetchProperty();
-  }, [id, navigate]);
+  }, [id, navigate, showError]);
 
   // --------------------------------
   // Normal fields

@@ -11,7 +11,7 @@ const Unauthorized = () => {
     user = userData
       ? JSON.parse(userData)
       : null;
-  } catch (error) {
+  } catch {
     user = null;
   }
 

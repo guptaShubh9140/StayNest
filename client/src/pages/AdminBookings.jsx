@@ -9,8 +9,6 @@ import {
   Home,
   Mail,
   RefreshCw,
-  UserRound,
-  Users,
   XCircle,
 } from "lucide-react";
 
@@ -20,7 +18,7 @@ import Card from "../components/ui/Card";
 import Button from "../components/ui/Button";
 import EmptyState from "../components/ui/EmptyState";
 import ErrorState from "../components/ui/ErrorState";
-import { useToast } from "../components/ui/Toast";
+import { useToast } from "../components/ui/toastContext";
 
 const LoadingBlock = ({ className = "" }) => {
   return (
@@ -98,7 +96,8 @@ const AdminBookings = () => {
   }, [navigate, showError]);
 
   useEffect(() => {
-    fetchBookings();
+    const timer = setTimeout(() => fetchBookings(), 0);
+    return () => clearTimeout(timer);
   }, [fetchBookings]);
 
   // --------------------------------------------------

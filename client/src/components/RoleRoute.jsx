@@ -13,7 +13,7 @@ const RoleRoute = ({ allowedRoles }) => {
 
   try {
     user = JSON.parse(userData);
-  } catch (error) {
+  } catch {
     localStorage.removeItem("token");
     localStorage.removeItem("user");
 

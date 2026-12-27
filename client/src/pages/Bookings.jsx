@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
 import {
@@ -13,7 +13,6 @@ import {
   Home,
   IndianRupee,
   Info,
-  Loader2,
   MapPin,
   RefreshCw,
   RotateCcw,
@@ -26,7 +25,7 @@ import {
 
 import PayNowButton from "../components/payment/PayNowButton";
 import Modal from "../components/ui/Modal";
-import { useToast } from "../components/ui/Toast";
+import { useToast } from "../components/ui/toastContext";
 
 const API_URL =
   import.meta.env.VITE_API_URL || "http://localhost:5000/api/v1";
@@ -52,7 +51,7 @@ const Bookings = () => {
   // FETCH BOOKINGS
   // --------------------------------------------------
 
-  const fetchBookings = async (isRefresh = false) => {
+  const fetchBookings = useCallback(async (isRefresh = false) => {
     try {
       if (isRefresh) {
         setRefreshing(true);
@@ -90,11 +89,12 @@ const Bookings = () => {
       setLoading(false);
       setRefreshing(false);
     }
-  };
+  }, [navigate]);
 
   useEffect(() => {
-    fetchBookings();
-  }, []);
+    const timer = setTimeout(() => fetchBookings(), 0);
+    return () => clearTimeout(timer);
+  }, [fetchBookings]);
 
   // --------------------------------------------------
   // BOOKING CREATED MESSAGE

@@ -19,6 +19,12 @@ const StudentNotifications = () => {
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60000);
+    return () => clearInterval(timer);
+  }, []);
 
   // --------------------------------------------------
   // Fetch bookings
@@ -71,7 +77,8 @@ const StudentNotifications = () => {
   };
 
   useEffect(() => {
-    fetchBookings();
+    const timer = setTimeout(() => fetchBookings(), 0);
+    return () => clearTimeout(timer);
   }, []);
 
   // --------------------------------------------------
@@ -283,13 +290,6 @@ const StudentNotifications = () => {
       ).toLowerCase() === "pending"
   ).length;
 
-  const confirmedCount = bookings.filter(
-    (booking) =>
-      String(
-        booking?.status || ""
-      ).toLowerCase() === "confirmed"
-  ).length;
-
   const paidCount = bookings.filter(
     (booking) =>
       String(
@@ -312,7 +312,7 @@ const StudentNotifications = () => {
       return "";
     }
 
-    const difference = Date.now() - timestamp;
+    const difference = now - timestamp;
 
     const minute = 60 * 1000;
     const hour = 60 * minute;

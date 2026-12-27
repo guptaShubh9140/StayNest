@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
 import {
@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 
 import { getProperties } from "../lib/api";
-import { useToast } from "../components/ui/Toast";
+import { useToast } from "../components/ui/toastContext";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000/api/v1";
 
@@ -35,8 +35,6 @@ const StudentDashboard = () => {
 
   const [bookingError, setBookingError] = useState("");
   const [propertyError, setPropertyError] = useState("");
-
-  const [refreshingBookings, setRefreshingBookings] = useState(false);
 
   const token = localStorage.getItem("token");
 
@@ -56,23 +54,9 @@ const StudentDashboard = () => {
   // FETCH DATA
   // --------------------------------------------------
 
-  useEffect(() => {
-    if (!token) {
-      navigate("/login", { replace: true });
-      return;
-    }
-
-    fetchBookings();
-    fetchProperties();
-  }, [token]);
-
-  const fetchBookings = async (isRefresh = false) => {
+  const fetchBookings = useCallback(async () => {
     try {
-      if (isRefresh) {
-        setRefreshingBookings(true);
-      } else {
-        setLoadingBookings(true);
-      }
+      setLoadingBookings(true);
 
       setBookingError("");
 
@@ -100,11 +84,10 @@ const StudentDashboard = () => {
       );
     } finally {
       setLoadingBookings(false);
-      setRefreshingBookings(false);
     }
-  };
+  }, [token, showError]);
 
-  const fetchProperties = async () => {
+  const fetchProperties = useCallback(async () => {
     try {
       setLoadingProperties(true);
       setPropertyError("");
@@ -123,7 +106,19 @@ const StudentDashboard = () => {
     } finally {
       setLoadingProperties(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    if (!token) {
+      navigate("/login", { replace: true });
+      return;
+    }
+    const timer = setTimeout(() => {
+      fetchBookings();
+      fetchProperties();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [token, navigate, fetchBookings, fetchProperties]);
 
   // --------------------------------------------------
   // FORMATTERS

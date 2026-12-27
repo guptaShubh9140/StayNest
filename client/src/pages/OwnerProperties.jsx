@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   ArrowRight,
@@ -13,7 +13,6 @@ import {
   Plus,
   RefreshCw,
   Settings2,
-  ShieldCheck,
   Trash2,
   Users,
   XCircle,
@@ -24,7 +23,7 @@ import {
   deleteProperty,
 } from "../lib/api";
 
-import { useToast } from "../components/ui/Toast";
+import { useToast } from "../components/ui/toastContext";
 import Modal from "../components/ui/Modal";
 
 const OwnerProperties = () => {
@@ -50,7 +49,7 @@ const OwnerProperties = () => {
   // FETCH PROPERTIES
   // ========================================
 
-  const fetchProperties = async () => {
+  const fetchProperties = useCallback(async () => {
     try {
       setLoading(true);
       setError("");
@@ -78,11 +77,12 @@ const OwnerProperties = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [token, navigate, showError]);
 
   useEffect(() => {
-    fetchProperties();
-  }, []);
+    const timer = setTimeout(() => fetchProperties(), 0);
+    return () => clearTimeout(timer);
+  }, [fetchProperties]);
 
   // ========================================
   // DELETE

@@ -96,4 +96,4 @@ For the Razorpay test-mode gateway, configure the webhook to send `payment.captu
 
 Run `npm test` from `server` for the regression suite. To include the full booking/payment API integration tests, set `MONGO_TEST_URI` to a dedicated MongoDB replica-set URI before running the command. The integration test uses a uniquely named temporary database and a simulated Razorpay SDK, so it never creates external payment orders or uses real payment credentials.
 
-Run `npm run build` from `client` to verify the production frontend build. GitHub Actions runs the integration tests with a temporary MongoDB replica set and builds the React client for pull requests and pushes to `main`.
+Run `npm run lint` and `npm run build` from `client` to check the frontend code and verify the production build. GitHub Actions runs the integration tests with a temporary MongoDB replica set and checks the React client for pull requests and pushes to `main`.

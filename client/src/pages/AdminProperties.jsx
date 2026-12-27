@@ -14,7 +14,6 @@ import {
   ShieldCheck,
   Users,
   X,
-  XCircle,
 } from "lucide-react";
 
 import {
@@ -28,7 +27,7 @@ import Button from "../components/ui/Button";
 import Modal from "../components/ui/Modal";
 import EmptyState from "../components/ui/EmptyState";
 import ErrorState from "../components/ui/ErrorState";
-import { useToast } from "../components/ui/Toast";
+import { useToast } from "../components/ui/toastContext";
 
 const LoadingBlock = ({ className = "" }) => {
   return (
@@ -107,7 +106,8 @@ const AdminProperties = () => {
   }, [navigate, showError]);
 
   useEffect(() => {
-    fetchProperties();
+    const timer = setTimeout(() => fetchProperties(), 0);
+    return () => clearTimeout(timer);
   }, [fetchProperties]);
 
   // --------------------------------------------------

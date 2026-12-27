@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import {
@@ -22,7 +22,7 @@ const Profile = () => {
 
   const token = localStorage.getItem("token");
 
-  const fetchProfile = async () => {
+  const fetchProfile = useCallback(async () => {
     try {
       setLoading(true);
       setError("");
@@ -51,11 +51,12 @@ const Profile = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [token, navigate]);
 
   useEffect(() => {
-    fetchProfile();
-  }, []);
+    const timer = setTimeout(() => fetchProfile(), 0);
+    return () => clearTimeout(timer);
+  }, [fetchProfile]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();

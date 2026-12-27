@@ -5,7 +5,7 @@ import {
   verifyPayment,
 } from "../../lib/api";
 
-import { useToast } from "../ui/Toast";
+import { useToast } from "../ui/toastContext";
 
 const PayNowButton = ({ bookingId, token, amount }) => {
   const [loading, setLoading] = useState(false);
