@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: staynest-web
+    runtime: static
+    branch: main
+    rootDir: client
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    envVars:
+      - key: NODE_VERSION
+        value: 22.19.0
+      - key: VITE_API_URL
+        value: https://staynest-api-d2hp.onrender.com/api/v1
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
