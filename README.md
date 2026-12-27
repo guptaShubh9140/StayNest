@@ -92,6 +92,8 @@ Confirmation reserves one available room in a MongoDB transaction. Pending reque
 
 For the Razorpay test-mode gateway, configure the webhook to send `payment.captured` and `payment.failed` events to `/api/v1/webhooks/razorpay` over a reachable HTTPS URL. Use the same webhook signing secret in the server's environment. Payment verification checks the provider's captured status, currency, order ID and amount.
 
+StayNest also reconciles the gateway's payment attempts after checkout failure or dismissal and before reusing an existing order. This records failed attempts, recovers a captured payment when the browser callback or webhook was missed, and avoids another checkout while a payment is authorized and awaiting capture. Configure webhooks for automatic updates when students leave the application.
+
 ## Tests
 
 Run `npm test` from `server` for the regression suite. To include the full booking/payment API integration tests, set `MONGO_TEST_URI` to a dedicated MongoDB replica-set URI before running the command. The integration test uses a uniquely named temporary database and a simulated Razorpay SDK, so it never creates external payment orders or uses real payment credentials.

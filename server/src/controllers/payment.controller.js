@@ -24,7 +24,86 @@ function orderResponse(res, booking, status) {
     },
     bookingId: booking._id,
     keyId: process.env.RAZORPAY_KEY_ID,
+    paymentStatus: booking.paymentStatus,
   });
+}
+
+class PaymentSyncError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+// Read the gateway's own order attempts. Checkout events alone cannot prove
+// payment state, and a browser may close before a verification callback runs.
+async function reconcileOrder(client, booking) {
+  if (!booking.razorpayOrderId || ["paid", "refunded"].includes(booking.paymentStatus)) {
+    return { booking, processing: false };
+  }
+  let attempts;
+  try {
+    const response = await client.orders.fetchPayments(booking.razorpayOrderId);
+    if (!Array.isArray(response.items)) throw new Error("Invalid order payment response");
+    attempts = response.items;
+  } catch (error) {
+    console.error("Razorpay order reconciliation failed:", error.message || error.code);
+    throw new PaymentSyncError(502, "Unable to check the payment gateway. Please try again shortly.");
+  }
+  if (attempts.some((payment) => ["captured", "authorized", "refunded"].includes(payment.status) && !matchesBooking(booking, payment))) {
+    throw new PaymentSyncError(409, "A gateway payment does not match this booking. Contact support.");
+  }
+  const validAttempts = attempts.filter((payment) => matchesBooking(booking, payment));
+  const captured = validAttempts.find((payment) => payment.status === "captured");
+  if (captured) {
+    const recorded = await recordCapturedPayment(booking, captured);
+    if (!recorded) throw new PaymentSyncError(409, "Payment state has changed. Please refresh your booking");
+    return { booking: recorded, processing: false };
+  }
+  if (validAttempts.some((payment) => payment.status === "refunded")) {
+    throw new PaymentSyncError(409, "This order has been refunded. Contact support before retrying.");
+  }
+  const processing = validAttempts.some((payment) => payment.status === "authorized");
+  if (!processing && validAttempts.some((payment) => payment.status === "failed")) {
+    await Booking.updateOne({ _id: booking._id, razorpayOrderId: booking.razorpayOrderId, paymentStatus: "pending" }, { $set: { paymentStatus: "failed" } });
+  }
+  const current = await Booking.findById(booking._id);
+  return { booking: current, processing: processing && ["pending", "failed"].includes(current.paymentStatus) };
+}
+
+function paymentStateResponse(res, { booking, processing }) {
+  return res.status(200).json({
+    success: true,
+    bookingId: booking._id,
+    razorpayOrderId: booking.razorpayOrderId,
+    paymentStatus: booking.paymentStatus,
+    processing,
+  });
+}
+
+async function reuseOrder(res, client, booking) {
+  const result = await reconcileOrder(client, booking);
+  if (result.processing || !["pending", "failed"].includes(result.booking.paymentStatus)) {
+    return paymentStateResponse(res, result);
+  }
+  return orderResponse(res, result.booking, 200);
+}
+
+async function syncRazorpayPayment(req, res) {
+  if (req.user.role !== "student") return failure(res, 403, "Only students can check their payments");
+  const { bookingId } = req.params;
+  if (!mongoose.Types.ObjectId.isValid(bookingId)) return failure(res, 400, "Invalid booking ID");
+  try {
+    const booking = await Booking.findOne({ _id: bookingId, student: req.user.userId });
+    if (!booking) return failure(res, 404, "Booking not found");
+    const client = gateway();
+    if (!client) return failure(res, 503, "Payment gateway is not configured");
+    return paymentStateResponse(res, await reconcileOrder(client, booking));
+  } catch (error) {
+    if (error instanceof PaymentSyncError) return failure(res, error.status, error.message);
+    console.error("Sync payment error:", error);
+    return failure(res, 500, "Failed to check payment status");
+  }
 }
 
 async function createRazorpayOrder(req, res) {
@@ -39,13 +118,14 @@ async function createRazorpayOrder(req, res) {
     const booking = await Booking.findOne(query);
     if (!booking) return failure(res, 404, "Booking not found");
     if (booking.status !== "confirmed") return failure(res, 400, "Payment can only be made for confirmed bookings");
+    if (booking.paymentStatus === "paid") return paymentStateResponse(res, { booking, processing: false });
     if (!["pending", "failed"].includes(booking.paymentStatus)) return failure(res, 400, "This booking is no longer payable");
     const amount = amountInPaise(booking);
     if (!Number.isSafeInteger(amount) || amount <= 0) return failure(res, 400, "Invalid booking payment amount");
 
     const client = gateway();
     if (!client) return failure(res, 503, "Payment gateway is not configured");
-    if (booking.razorpayOrderId) return orderResponse(res, booking, 200);
+    if (booking.razorpayOrderId) return await reuseOrder(res, client, booking);
 
     const now = new Date();
     const claimed = await Booking.findOneAndUpdate({
@@ -62,7 +142,7 @@ async function createRazorpayOrder(req, res) {
     }, { returnDocument: "after" });
     if (!claimed) {
       const latest = await Booking.findOne(query);
-      if (latest?.status === "confirmed" && ["pending", "failed"].includes(latest.paymentStatus) && latest.razorpayOrderId) return orderResponse(res, latest, 200);
+      if (latest?.status === "confirmed" && ["pending", "failed"].includes(latest.paymentStatus) && latest.razorpayOrderId) return await reuseOrder(res, client, latest);
       return failure(res, 409, "A payment request is already in progress or this booking is no longer payable");
     }
     locked = true;
@@ -96,6 +176,7 @@ async function createRazorpayOrder(req, res) {
     locked = false;
     return orderResponse(res, saved, 201);
   } catch (error) {
+    if (error instanceof PaymentSyncError) return failure(res, error.status, error.message);
     console.error("Create payment order error:", error);
     return failure(res, 500, "Failed to create payment order");
   } finally {
@@ -152,4 +233,4 @@ async function verifyRazorpayPayment(req, res) {
   }
 }
 
-module.exports = { createRazorpayOrder, verifyRazorpayPayment };
+module.exports = { createRazorpayOrder, verifyRazorpayPayment, syncRazorpayPayment };

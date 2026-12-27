@@ -1331,6 +1331,14 @@ const Bookings = () => {
                                     "token",
                                   )}
                                   amount={initialAmount}
+                                  onPaymentUpdate={(result) => setBookings((current) => current.map((item) =>
+                                    item._id === booking._id ? {
+                                      ...item,
+                                      paymentStatus: item.paymentStatus === "paid" && result.paymentStatus !== "refunded"
+                                        ? "paid" : result.paymentStatus || item.paymentStatus,
+                                      razorpayOrderId: result.razorpayOrderId || item.razorpayOrderId,
+                                    } : item
+                                  ))}
                                 />
                               </div>
                             )}
