@@ -1,5 +1,6 @@
 const express = require("express");
 const cors = require("cors");
+const fs = require("node:fs");
 const path = require("node:path");
 
 const authRoutes = require("./routes/auth.routes");
@@ -27,12 +28,14 @@ app.use(
 
 app.use(express.json());
 
-app.get("/api/v1/health", (req, res) => {
+const healthHandler = (req, res) => {
   res.status(200).json({
     success: true,
     message: "StayNest API is running",
   });
-});
+};
+
+app.get("/api/v1/health", healthHandler);
 
 app.use("/api/v1/auth", authRoutes);
 
@@ -46,14 +49,20 @@ app.use("/api/v1/bookings", bookingRoutes);
 
 app.use("/api/v1/payments", paymentRoutes);
 
-// The production container serves the compiled React client on the same origin.
+// Serve the compiled React client when it is included in the deployment.
 // Keep unmatched API requests in the JSON 404 handler below.
 if (process.env.NODE_ENV === "production") {
   const clientDist = path.resolve(__dirname, "../../client/dist");
-  app.use(express.static(clientDist));
-  app.get(/^\/(?!api(?:\/|$)).*/i, (req, res) => {
-    res.sendFile(path.join(clientDist, "index.html"));
-  });
+  const clientIndex = path.join(clientDist, "index.html");
+  if (fs.existsSync(clientIndex)) {
+    app.use(express.static(clientDist));
+    app.get(/^\/(?!api(?:\/|$)).*/i, (req, res) => {
+      res.sendFile(clientIndex);
+    });
+  } else {
+    // Split deployments serve the frontend separately, so the API root is a status endpoint.
+    app.get("/", healthHandler);
+  }
 }
 
 app.use((req, res) => {
